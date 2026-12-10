@@ -1,10 +1,7 @@
 package com.jeffpdavidson.crosswordscraper.sources
 
-import com.jeffpdavidson.crosswordscraper.Scraping
 import com.jeffpdavidson.crosswordscraper.sources.PuzzmoSource.scrapePuzzmoData
 import com.jeffpdavidson.crosswordscraper.sources.Source.Companion.hostIsDomainOrSubdomainOf
-import com.jeffpdavidson.kotwords.formats.Xd
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -15,9 +12,6 @@ object YahooMiniSource : FixedHostSource() {
 
     override val sourceName: String = "Yahoo Mini"
 
-    @Suppress("RegExpRedundantEscape") // https://youtrack.jetbrains.com/issue/KTIJ-33836
-    private val NEXT_F_PATTERN = """self\.__next_f\.push\(\[\d+,\s*("(?:\\.|[^"\\])*")\]\)""".toRegex()
-
     override fun neededHostPermissions(url: URL): List<String> = listOf("https://*.yahoo.com/*")
 
     override fun matchesUrl(url: URL): Boolean {
@@ -25,14 +19,6 @@ object YahooMiniSource : FixedHostSource() {
     }
 
     override suspend fun scrapePuzzlesWithPermissionGranted(url: URL, tabId: Int, frameId: Int): ScrapeResult {
-        if (url.hostIsDomainOrSubdomainOf("games.yahoo.com")) {
-            return scrapeGraphQL(tabId, frameId)
-        }
-        // TODO: See if we can remove this once the new interface is loading consistently.
-        return scrapeLegacy(tabId, frameId)
-    }
-
-    private suspend fun scrapeGraphQL(tabId: Int, frameId: Int): ScrapeResult {
         val jsonFetchFn = js(
             """function() {
               /* Find the date of the puzzle being viewed in the header. */
@@ -90,43 +76,6 @@ object YahooMiniSource : FixedHostSource() {
             }"""
         )
         return scrapePuzzmoData(tabId, frameId, jsonFetchFn)
-    }
-
-    private suspend fun scrapeLegacy(tabId: Int, frameId: Int): ScrapeResult {
-        val scrapeFn = js(
-            """function() {
-                return Array.from(window.document.scripts)
-                    .map(function(elem) { return elem.textContent; })
-                    .join('\n');
-            }"""
-        )
-        val allScriptContents = Scraping.executeFunctionForString(tabId, frameId, scrapeFn)
-
-        for (match in NEXT_F_PATTERN.findAll(allScriptContents)) {
-            val innerString = try {
-                Json.decodeFromString<String>(match.groupValues[1])
-            } catch (_: Exception) {
-                continue
-            }
-
-            for (line in innerString.lines()) {
-                val innerJson = line.substringAfter(':', "").trim()
-                if (innerJson.isEmpty() || (!innerJson.startsWith("{") && !innerJson.startsWith("["))) {
-                    continue
-                }
-
-                val puzzleData = try {
-                    val jsonElement = Json.parseToJsonElement(innerJson)
-                    findPuzzle(jsonElement)
-                } catch (_: Exception) {
-                    null
-                } ?: continue
-
-                return ScrapeResult.Success(listOf(Xd(puzzleData)))
-            }
-        }
-
-        return ScrapeResult.Success(listOf())
     }
 
     /** Recurse through the given JSON to find a string that looks like Xd-format data. */

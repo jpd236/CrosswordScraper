@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.jeffpdavidson"
-version = "1.3.40-SNAPSHOT"
+version = "1.3.40"
 
 repositories {
     mavenCentral()
